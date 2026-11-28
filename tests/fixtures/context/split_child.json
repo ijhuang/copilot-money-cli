@@ -1,0 +1,12 @@
+[
+  {
+    "id": "txn_child",
+    "date": "2025-12-15",
+    "name": "Amazon.com",
+    "amount": "-17.48",
+    "itemId": "item_2",
+    "accountId": "acct_2",
+    "categoryId": "cat_other",
+    "parentId": "txn_2"
+  }
+]

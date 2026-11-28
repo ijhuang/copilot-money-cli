@@ -301,3 +301,61 @@ fn budgets_month_table_snapshot() {
 fn budgets_month_json_snapshot() {
     insta::assert_snapshot!(run(&["--output", "json", "budgets", "month"]));
 }
+
+#[test]
+fn transactions_split_table_snapshot() {
+    insta::assert_snapshot!(run(&[
+        "--yes",
+        "transactions",
+        "split",
+        "txn_2",
+        "--part",
+        "40",
+        "--part",
+        "rest:Other:Gift for Sam",
+    ]));
+}
+
+#[test]
+fn transactions_split_json_snapshot() {
+    insta::assert_snapshot!(run(&[
+        "--yes",
+        "--output",
+        "json",
+        "transactions",
+        "split",
+        "txn_2",
+        "--part",
+        "40",
+        "--part",
+        "rest:Other:Gift for Sam",
+    ]));
+}
+
+#[test]
+fn transactions_split_dry_run_json_snapshot() {
+    insta::assert_snapshot!(run(&[
+        "--dry-run",
+        "--output",
+        "json",
+        "transactions",
+        "split",
+        "txn_2",
+        "--part",
+        "50%:cat_other",
+        "--part",
+        "rest",
+    ]));
+}
+
+#[test]
+fn transactions_split_dry_run_even_table_snapshot() {
+    insta::assert_snapshot!(run(&[
+        "--dry-run",
+        "transactions",
+        "split",
+        "txn_1",
+        "--even",
+        "3",
+    ]));
+}

@@ -1,0 +1,43 @@
+{
+  "data": {
+    "splitTransaction": {
+      "parentTransaction": {
+        "id": "txn_2",
+        "date": "2025-12-15",
+        "name": "Amazon.com",
+        "amount": "-57.48",
+        "itemId": "item_2",
+        "accountId": "acct_2",
+        "isReviewed": true,
+        "categoryId": "cat_shops",
+        "tags": []
+      },
+      "splitTransactions": [
+        {
+          "id": "txn_2_a",
+          "date": "2025-12-15",
+          "name": "Amazon.com",
+          "amount": "-40.00",
+          "itemId": "item_2",
+          "accountId": "acct_2",
+          "isReviewed": false,
+          "categoryId": "cat_shops",
+          "parentId": "txn_2",
+          "tags": []
+        },
+        {
+          "id": "txn_2_b",
+          "date": "2025-12-15",
+          "name": "Gift for Sam",
+          "amount": "-17.48",
+          "itemId": "item_2",
+          "accountId": "acct_2",
+          "isReviewed": false,
+          "categoryId": "cat_other",
+          "parentId": "txn_2",
+          "tags": []
+        }
+      ]
+    }
+  }
+}

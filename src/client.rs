@@ -268,6 +268,27 @@ impl CopilotClient {
         Ok(serde_json::from_value(txn)?)
     }
 
+    /// `parts` is the full list of child transactions (`SplitTransactionInput`).
+    pub fn split_transaction(
+        &self,
+        item_id: &ItemId,
+        account_id: &AccountId,
+        id: &TransactionId,
+        parts: Value,
+    ) -> anyhow::Result<SplitTransactionResult> {
+        let data = self.graphql(
+            "SplitTransaction",
+            ops::SPLIT_TRANSACTION,
+            split_transaction_variables(item_id, account_id, id, parts),
+        )?;
+
+        let result = data
+            .pointer("/data/splitTransaction")
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("unexpected SplitTransaction response shape"))?;
+        Ok(serde_json::from_value(result)?)
+    }
+
     pub fn add_transaction_to_recurring(
         &self,
         item_id: &ItemId,
@@ -662,6 +683,8 @@ pub struct Transaction {
     #[serde(rename = "userNotes")]
     pub user_notes: Option<String>,
     pub tags: Option<Vec<Tag>>,
+    #[serde(rename = "parentId", default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<TransactionId>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -678,6 +701,28 @@ pub struct BulkEditFailed {
     pub error: Option<String>,
     #[serde(rename = "errorCode")]
     pub error_code: Option<String>,
+}
+
+pub fn split_transaction_variables(
+    item_id: &ItemId,
+    account_id: &AccountId,
+    id: &TransactionId,
+    parts: Value,
+) -> Value {
+    json!({
+        "itemId": item_id.as_str(),
+        "accountId": account_id.as_str(),
+        "id": id.as_str(),
+        "input": parts
+    })
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SplitTransactionResult {
+    #[serde(rename = "parentTransaction")]
+    pub parent_transaction: Option<Transaction>,
+    #[serde(rename = "splitTransactions")]
+    pub split_transactions: Option<Vec<Transaction>>,
 }
 
 #[derive(Debug)]

@@ -1,0 +1,15 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run(&[\"--dry-run\", \"transactions\", \"split\", \"txn_1\", \"--even\", \"3\",])"
+---
+dry-run: would split txn_1 (Venmo -$100.00) into 3 parts:
+╭────────────┬───────┬─────────┬──────────╮
+│ date       ┆ name  ┆ amount  ┆ category │
+╞════════════╪═══════╪═════════╪══════════╡
+│ 2025-12-15 ┆ Venmo ┆ -$33.34 ┆ Other    │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┤
+│ 2025-12-15 ┆ Venmo ┆ -$33.33 ┆ Other    │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┤
+│ 2025-12-15 ┆ Venmo ┆ -$33.33 ┆ Other    │
+╰────────────┴───────┴─────────┴──────────╯
+variables: {"accountId":"acct_1","id":"txn_1","input":[{"amount":-33.34,"categoryId":"cat_other","date":"2025-12-15","name":"Venmo"},{"amount":-33.33,"categoryId":"cat_other","date":"2025-12-15","name":"Venmo"},{"amount":-33.33,"categoryId":"cat_other","date":"2025-12-15","name":"Venmo"}],"itemId":"item_1"}

@@ -57,3 +57,7 @@ pub const DELETE_TAG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/graphql/DeleteTag.graphql"
 ));
+pub const SPLIT_TRANSACTION: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/graphql/SplitTransaction.graphql"
+));
