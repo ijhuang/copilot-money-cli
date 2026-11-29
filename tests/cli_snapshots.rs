@@ -1,12 +1,16 @@
 use assert_cmd::Command;
 
 fn run(args: &[&str]) -> String {
+    run_in("tests/fixtures/graphql", args)
+}
+
+fn run_in(fixtures_dir: &str, args: &[&str]) -> String {
     let tmp_home = tempfile::tempdir().unwrap();
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("copilot"));
     cmd.env("HOME", tmp_home.path());
     cmd.env_remove("COPILOT_TOKEN");
     cmd.env_remove("COPILOT_TOKEN_FILE");
-    cmd.env("COPILOT_FIXTURES_DIR", "tests/fixtures/graphql");
+    cmd.env("COPILOT_FIXTURES_DIR", fixtures_dir);
     cmd.args(args);
     let out = cmd.assert().success().get_output().stdout.clone();
     String::from_utf8(out).unwrap()
@@ -358,4 +362,73 @@ fn transactions_split_dry_run_even_table_snapshot() {
         "--even",
         "3",
     ]));
+}
+
+const SPLIT_FIXTURES: &str = "tests/fixtures/graphql_split";
+
+#[test]
+fn transactions_split_show_table_snapshot() {
+    insta::assert_snapshot!(run_in(
+        SPLIT_FIXTURES,
+        &["transactions", "split-show", "txn_9"]
+    ));
+}
+
+#[test]
+fn transactions_split_show_json_by_part_id_snapshot() {
+    insta::assert_snapshot!(run_in(
+        SPLIT_FIXTURES,
+        &["--output", "json", "transactions", "split-show", "txn_9_b"]
+    ));
+}
+
+#[test]
+fn transactions_split_edit_dry_run_table_snapshot() {
+    insta::assert_snapshot!(run_in(
+        SPLIT_FIXTURES,
+        &[
+            "--dry-run",
+            "transactions",
+            "split-edit",
+            "txn_9",
+            "--part",
+            "25",
+            "--part",
+            "rest:Other",
+        ]
+    ));
+}
+
+#[test]
+fn transactions_split_edit_dry_run_json_adds_part_snapshot() {
+    insta::assert_snapshot!(run_in(
+        SPLIT_FIXTURES,
+        &[
+            "--dry-run",
+            "--output",
+            "json",
+            "transactions",
+            "split-edit",
+            "txn_9_a",
+            "--even",
+            "4",
+        ]
+    ));
+}
+
+#[test]
+fn transactions_split_edit_table_snapshot() {
+    insta::assert_snapshot!(run_in(
+        SPLIT_FIXTURES,
+        &[
+            "--yes",
+            "transactions",
+            "split-edit",
+            "txn_9",
+            "--part",
+            "25",
+            "--part",
+            "rest:Other",
+        ]
+    ));
 }

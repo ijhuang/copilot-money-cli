@@ -1,0 +1,12 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run_in(SPLIT_FIXTURES,\n&[\"--yes\", \"transactions\", \"split-edit\", \"txn_9\", \"--part\", \"25\", \"--part\",\n\"rest:Other\",])"
+---
+Split txn_9 (Costco $60.00) into 2 parts:
+╭────────────┬────────┬────────┬──────────┬─────────╮
+│ date       ┆ name   ┆ amount ┆ category ┆ id      │
+╞════════════╪════════╪════════╪══════════╪═════════╡
+│ 2025-12-20 ┆ Costco ┆ $25.00 ┆ Shops    ┆ txn_9_a │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌┤
+│ 2025-12-20 ┆ Costco ┆ $35.00 ┆ Other    ┆ txn_9_b │
+╰────────────┴────────┴────────┴──────────┴─────────╯

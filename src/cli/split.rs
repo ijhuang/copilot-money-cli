@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::client::{
     CopilotClient, SplitTransactionResult, Transaction, split_transaction_variables,
 };
-use crate::types::{CategoryId, TransactionId};
+use crate::types::{AccountId, CategoryId, ItemId, TransactionId};
 
 use super::{
     Cli, OutputFormat, TransactionField, category_name_map, confirm_write, find_category_by_name,
@@ -21,21 +21,34 @@ use super::{
         .args(["parts", "even"])
 ))]
 pub struct TransactionsSplitArgs {
+    /// For `split`, the transaction to split. For `split-edit`, the split
+    /// transaction or any one of its parts.
     pub id: TransactionId,
 
     /// One split part as AMOUNT[:CATEGORY[:NAME]] (repeat for each part).
     ///
     /// AMOUNT is a dollar amount (`40`, `12.50`), a percentage of the
-    /// original (`25%`), or `rest` for whatever is left over. Amounts are
-    /// magnitudes; each part takes the sign of the original transaction.
-    /// CATEGORY is a category name or id; NAME overrides the merchant name.
-    /// Both default to the original transaction's.
+    /// total (`25%`), or `rest` for whatever is left over. Amounts are
+    /// magnitudes; each part takes the sign of the total. CATEGORY is a
+    /// category name or id; NAME overrides the merchant name. For `split`
+    /// both default to the original transaction's; for `split-edit` they
+    /// default to the current part in the same position.
     #[arg(long = "part", value_name = "AMOUNT[:CATEGORY[:NAME]]")]
     pub parts: Vec<String>,
 
-    /// Split evenly into N parts that keep the original category.
+    /// Split evenly into N parts.
     #[arg(long, value_name = "N", conflicts_with = "parts")]
     pub even: Option<u32>,
+
+    /// Resolve transaction metadata from a prior JSON export instead of the live 5,000-row window.
+    #[arg(long, value_name = "FILE")]
+    pub context_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct TransactionsSplitShowArgs {
+    /// The split transaction or any one of its parts.
+    pub id: TransactionId,
 
     /// Resolve transaction metadata from a prior JSON export instead of the live 5,000-row window.
     #[arg(long, value_name = "FILE")]
@@ -45,7 +58,7 @@ pub struct TransactionsSplitArgs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum AmountSpec {
     Cents(i64),
-    /// Basis points of the original amount (25% = 2500).
+    /// Basis points of the total (25% = 2500).
     Percent(i64),
     Rest,
 }
@@ -57,6 +70,7 @@ struct PartSpec {
     name: Option<String>,
 }
 
+/// One element of `SplitTransactionInput`. `id` is set only for a part that already exists.
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct SplitPart {
     /// Signed, in cents.
@@ -67,13 +81,52 @@ pub(super) struct SplitPart {
     category_id: String,
     date: String,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<TransactionId>,
 }
 
-pub(super) fn run_split(
-    cli: &Cli,
-    client: &CopilotClient,
-    args: TransactionsSplitArgs,
-) -> anyhow::Result<()> {
+/// Defaults for one part position: its existing id (when editing) and its
+/// category, name and date if the user gives none.
+#[derive(Debug, Clone)]
+struct PartDefaults {
+    id: Option<TransactionId>,
+    category_id: String,
+    name: String,
+    date: String,
+}
+
+/// What a split writes to: the transaction the parts hang off and their total.
+struct SplitTarget {
+    parent_id: TransactionId,
+    label: String,
+    item_id: ItemId,
+    account_id: AccountId,
+    total_cents: i64,
+    /// Current parts, in position order. Empty for a new split.
+    existing: Vec<Transaction>,
+    /// Defaults for positions past the existing parts.
+    fallback: PartDefaults,
+}
+
+impl SplitTarget {
+    fn defaults_for(&self, index: usize) -> PartDefaults {
+        match self.existing.get(index) {
+            Some(t) => PartDefaults {
+                id: Some(t.id.clone()),
+                category_id: t
+                    .category_id
+                    .as_ref()
+                    .map(|c| c.to_string())
+                    .unwrap_or_default(),
+                name: t.name.clone().unwrap_or_default(),
+                date: t.date.clone().unwrap_or_else(|| self.fallback.date.clone()),
+            },
+            None => self.fallback.clone(),
+        }
+    }
+}
+
+fn parse_specs(args: &TransactionsSplitArgs) -> anyhow::Result<Vec<PartSpec>> {
     let specs = match args.even {
         Some(n) => even_specs(n)?,
         None => args
@@ -85,6 +138,15 @@ pub(super) fn run_split(
     if specs.len() < 2 {
         anyhow::bail!("a split needs at least 2 parts (got {})", specs.len());
     }
+    Ok(specs)
+}
+
+pub(super) fn run_split(
+    cli: &Cli,
+    client: &CopilotClient,
+    args: TransactionsSplitArgs,
+) -> anyhow::Result<()> {
+    let specs = parse_specs(&args)?;
 
     // Copilot drops a split transaction from the feed, so check before resolving it.
     ensure_not_already_split(client, &args.id)?;
@@ -98,94 +160,127 @@ pub(super) fn run_split(
 
     if let Some(pid) = parent.parent_id.as_ref() {
         anyhow::bail!(
-            "transaction {} is already one part of split transaction {pid}; edit that split in the Copilot app",
+            "transaction {} is already one part of split transaction {pid}; use `transactions split-edit {pid}`",
             parent.id
         );
     }
 
     let (item_id, account_id) = require_item_and_account(&parent)?;
-    let parent_cents = parent_amount_cents(&parent)?;
+    let total_cents = amount_cents(&parent)?;
+    if total_cents == 0 {
+        anyhow::bail!(
+            "transaction {} has a zero amount; nothing to split",
+            parent.id
+        );
+    }
     let date = parent
         .date
         .clone()
         .ok_or_else(|| anyhow::anyhow!("transaction {} has no date", parent.id))?;
-    let default_name = parent.name.clone().unwrap_or_default();
-    let default_category = parent
-        .category_id
-        .as_ref()
-        .map(|c| c.to_string())
-        .unwrap_or_default();
-
-    let needs_categories = specs.iter().any(|s| s.category.is_some());
-    let categories = if needs_categories {
-        flatten_categories_for_lookup(&client.list_categories(false, false, false)?)
-    } else {
-        Vec::new()
+    let target = SplitTarget {
+        parent_id: parent.id.clone(),
+        label: parent.name.clone().unwrap_or_default(),
+        item_id,
+        account_id,
+        total_cents,
+        existing: Vec::new(),
+        fallback: PartDefaults {
+            id: None,
+            category_id: parent
+                .category_id
+                .as_ref()
+                .map(|c| c.to_string())
+                .unwrap_or_default(),
+            name: parent.name.clone().unwrap_or_default(),
+            date,
+        },
     };
 
-    let cents = allocate_cents(parent_cents, &specs)?;
-    let mut parts = Vec::with_capacity(specs.len());
-    for (spec, c) in specs.iter().zip(cents) {
-        let category_id = match spec.category.as_deref() {
-            None => default_category.clone(),
-            Some(q) => resolve_category(&categories, q)?.to_string(),
-        };
-        parts.push(SplitPart {
-            cents: c,
-            amount: c as f64 / 100.0,
-            category_id,
-            date: date.clone(),
-            name: spec.name.clone().unwrap_or_else(|| default_name.clone()),
-        });
-    }
-
-    let input = serde_json::to_value(&parts)?;
-
+    let parts = build_parts(client, &target, &specs)?;
     if cli.dry_run {
-        let vars = split_transaction_variables(&item_id, &account_id, &parent.id, input);
-        match cli.output {
-            OutputFormat::Json => println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "dryRun": true,
-                    "operationName": "SplitTransaction",
-                    "variables": vars,
-                }))?
-            ),
-            OutputFormat::Table => {
-                println!(
-                    "dry-run: would split {} ({} {}) into {} parts:",
-                    parent.id,
-                    parent.name.as_deref().unwrap_or(""),
-                    format_cents(parent_cents),
-                    parts.len()
-                );
-                let preview = parts_as_transactions(&parts, &parent);
-                let names = category_name_map(client).ok();
-                render_transactions_table(cli, &preview, PREVIEW_FIELDS, names.as_ref())?;
-                println!("variables: {}", serde_json::to_string(&vars)?);
-            }
-        }
-        return Ok(());
+        return print_dry_run(cli, client, &target, &parts);
     }
-
     confirm_write(
         cli,
         &format!(
             "Split {} ({} {}) into {}",
-            parent.id,
-            parent.name.as_deref().unwrap_or(""),
-            format_cents(parent_cents),
-            parts
-                .iter()
-                .map(|p| format!("{} [{}]", format_cents(p.cents), p.category_id))
-                .collect::<Vec<_>>()
-                .join(" + ")
+            target.parent_id,
+            target.label,
+            format_cents(total_cents),
+            describe_parts(&parts)
         ),
     )?;
+    write_split(cli, client, &target, &parts)
+}
 
-    let result = client.split_transaction(&item_id, &account_id, &parent.id, input)?;
-    render_split_result(cli, client, result)
+pub(super) fn run_split_edit(
+    cli: &Cli,
+    client: &CopilotClient,
+    args: TransactionsSplitArgs,
+) -> anyhow::Result<()> {
+    let specs = parse_specs(&args)?;
+    let target = load_split(client, &args.id, args.context_file.as_ref())?;
+    let parts = build_parts(client, &target, &specs)?;
+
+    if cli.dry_run {
+        return print_dry_run(cli, client, &target, &parts);
+    }
+    let removed = removed_parts(&target, &parts);
+    confirm_write(
+        cli,
+        &format!(
+            "Change split {} ({} {}) from {} to {}{}",
+            target.parent_id,
+            target.label,
+            format_cents(target.total_cents),
+            describe_existing(&target.existing),
+            describe_parts(&parts),
+            if removed.is_empty() {
+                String::new()
+            } else {
+                format!(" (removes {} part(s))", removed.len())
+            }
+        ),
+    )?;
+    write_split(cli, client, &target, &parts)
+}
+
+pub(super) fn run_split_show(
+    cli: &Cli,
+    client: &CopilotClient,
+    args: TransactionsSplitShowArgs,
+) -> anyhow::Result<()> {
+    let target = load_split(client, &args.id, args.context_file.as_ref())?;
+    match cli.output {
+        OutputFormat::Json => {
+            let out = SplitShowJson {
+                parent_id: &target.parent_id,
+                total: cents_to_decimal(target.total_cents),
+                parts: &target.existing,
+            };
+            println!("{}", serde_json::to_string_pretty(&out)?);
+            Ok(())
+        }
+        OutputFormat::Table => {
+            println!(
+                "{} ({} {}) is split into {} parts:",
+                target.parent_id,
+                target.label,
+                format_cents(target.total_cents),
+                target.existing.len()
+            );
+            let names = category_name_map(client).ok();
+            render_transactions_table(cli, &target.existing, RESULT_FIELDS, names.as_ref())
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct SplitShowJson<'a> {
+    #[serde(rename = "parentId")]
+    parent_id: &'a TransactionId,
+    total: String,
+    parts: &'a [Transaction],
 }
 
 const PREVIEW_FIELDS: &[TransactionField] = &[
@@ -195,28 +290,226 @@ const PREVIEW_FIELDS: &[TransactionField] = &[
     TransactionField::Category,
 ];
 
-/// Refuses to re-split: the input list replaces a split's children, and
-/// re-sending parts without their existing ids could duplicate them.
-fn ensure_not_already_split(client: &CopilotClient, id: &TransactionId) -> anyhow::Result<()> {
-    let filter = serde_json::json!({ "parentId": id.as_str() });
-    match client.list_transactions_page(25, None, Some(filter), None) {
-        Ok(page) => {
-            let children = page
-                .transactions
-                .iter()
-                .filter(|t| t.parent_id.as_ref() == Some(id))
-                .count();
-            if children > 0 {
-                anyhow::bail!(
-                    "transaction {id} is already split into {children} parts; edit that split in the Copilot app"
-                );
-            }
-            Ok(())
+const RESULT_FIELDS: &[TransactionField] = &[
+    TransactionField::Date,
+    TransactionField::Name,
+    TransactionField::Amount,
+    TransactionField::Category,
+    TransactionField::Id,
+];
+
+/// Finds the split that `id` names (the split transaction itself or one of its parts).
+fn load_split(
+    client: &CopilotClient,
+    id: &TransactionId,
+    context_file: Option<&PathBuf>,
+) -> anyhow::Result<SplitTarget> {
+    let mut parent_id = id.clone();
+    let mut children = fetch_split_parts(client, id)?;
+    if children.is_empty() {
+        let t = resolve_transactions_by_ids(client, std::slice::from_ref(id), context_file)?
+            .pop()
+            .ok_or_else(|| anyhow::anyhow!("transaction {id} not found"))?;
+        let Some(pid) = t.parent_id else {
+            anyhow::bail!("transaction {id} is not split; use `transactions split {id}`");
+        };
+        children = fetch_split_parts(client, &pid)?;
+        if children.is_empty() {
+            anyhow::bail!("could not find the parts of split transaction {pid}");
         }
+        parent_id = pid;
+    }
+
+    let (item_id, account_id) = require_item_and_account(&children[0])?;
+    let mut total_cents = 0i64;
+    for c in &children {
+        total_cents += amount_cents(c)?;
+    }
+    let last = children.last().expect("children is non-empty");
+    let fallback = PartDefaults {
+        id: None,
+        category_id: last
+            .category_id
+            .as_ref()
+            .map(|c| c.to_string())
+            .unwrap_or_default(),
+        name: last.name.clone().unwrap_or_default(),
+        date: last.date.clone().unwrap_or_default(),
+    };
+    Ok(SplitTarget {
+        parent_id,
+        label: children[0].name.clone().unwrap_or_default(),
+        item_id,
+        account_id,
+        total_cents,
+        existing: children,
+        fallback,
+    })
+}
+
+/// The parts of split transaction `id`, ordered by date then id so positions are stable.
+fn fetch_split_parts(
+    client: &CopilotClient,
+    id: &TransactionId,
+) -> anyhow::Result<Vec<Transaction>> {
+    let filter = serde_json::json!({ "parentId": id.as_str() });
+    let page = client.list_transactions_page(25, None, Some(filter), None)?;
+    let mut parts: Vec<Transaction> = page
+        .transactions
+        .into_iter()
+        .filter(|t| t.parent_id.as_ref() == Some(id))
+        .collect();
+    parts.sort_by(|a, b| (&a.date, a.id.as_str()).cmp(&(&b.date, b.id.as_str())));
+    Ok(parts)
+}
+
+/// Refuses to split a transaction twice; `split-edit` changes an existing split.
+fn ensure_not_already_split(client: &CopilotClient, id: &TransactionId) -> anyhow::Result<()> {
+    match fetch_split_parts(client, id) {
+        Ok(parts) if parts.is_empty() => Ok(()),
+        Ok(parts) => anyhow::bail!(
+            "transaction {id} is already split into {} parts; use `transactions split-edit {id}`",
+            parts.len()
+        ),
         Err(e) => {
             anyhow::bail!("could not check whether {id} is already split, so it was not split: {e}")
         }
     }
+}
+
+fn build_parts(
+    client: &CopilotClient,
+    target: &SplitTarget,
+    specs: &[PartSpec],
+) -> anyhow::Result<Vec<SplitPart>> {
+    let needs_categories = specs.iter().any(|s| s.category.is_some());
+    let categories = if needs_categories {
+        flatten_categories_for_lookup(&client.list_categories(false, false, false)?)
+    } else {
+        Vec::new()
+    };
+
+    let cents = allocate_cents(target.total_cents, specs)?;
+    let mut parts = Vec::with_capacity(specs.len());
+    for (i, (spec, c)) in specs.iter().zip(cents).enumerate() {
+        let d = target.defaults_for(i);
+        let category_id = match spec.category.as_deref() {
+            None => d.category_id,
+            Some(q) => resolve_category(&categories, q)?.to_string(),
+        };
+        parts.push(SplitPart {
+            cents: c,
+            amount: c as f64 / 100.0,
+            category_id,
+            date: d.date,
+            name: spec.name.clone().unwrap_or(d.name),
+            id: d.id,
+        });
+    }
+    Ok(parts)
+}
+
+fn removed_parts<'a>(target: &'a SplitTarget, parts: &[SplitPart]) -> &'a [Transaction] {
+    target.existing.get(parts.len()..).unwrap_or(&[])
+}
+
+fn print_dry_run(
+    cli: &Cli,
+    client: &CopilotClient,
+    target: &SplitTarget,
+    parts: &[SplitPart],
+) -> anyhow::Result<()> {
+    let vars = split_transaction_variables(
+        &target.item_id,
+        &target.account_id,
+        &target.parent_id,
+        serde_json::to_value(parts)?,
+    );
+    let removed = removed_parts(target, parts);
+    match cli.output {
+        OutputFormat::Json => println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "dryRun": true,
+                "operationName": "SplitTransaction",
+                "variables": vars,
+            }))?
+        ),
+        OutputFormat::Table => {
+            let names = category_name_map(client).ok();
+            if target.existing.is_empty() {
+                println!(
+                    "dry-run: would split {} ({} {}) into {} parts:",
+                    target.parent_id,
+                    target.label,
+                    format_cents(target.total_cents),
+                    parts.len()
+                );
+                let preview = parts_as_transactions(parts, target);
+                render_transactions_table(cli, &preview, PREVIEW_FIELDS, names.as_ref())?;
+            } else {
+                println!(
+                    "dry-run: would change split {} ({} {}). Now:",
+                    target.parent_id,
+                    target.label,
+                    format_cents(target.total_cents)
+                );
+                render_transactions_table(cli, &target.existing, RESULT_FIELDS, names.as_ref())?;
+                println!("After (id \"new\" = a part that would be created):");
+                let preview = parts_as_transactions(parts, target);
+                render_transactions_table(cli, &preview, RESULT_FIELDS, names.as_ref())?;
+                if !removed.is_empty() {
+                    println!(
+                        "Removes: {}",
+                        removed
+                            .iter()
+                            .map(|t| t.id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+            }
+            println!("variables: {}", serde_json::to_string(&vars)?);
+        }
+    }
+    Ok(())
+}
+
+fn write_split(
+    cli: &Cli,
+    client: &CopilotClient,
+    target: &SplitTarget,
+    parts: &[SplitPart],
+) -> anyhow::Result<()> {
+    let result = client.split_transaction(
+        &target.item_id,
+        &target.account_id,
+        &target.parent_id,
+        serde_json::to_value(parts)?,
+    )?;
+    render_split_result(cli, client, result)
+}
+
+fn describe_parts(parts: &[SplitPart]) -> String {
+    parts
+        .iter()
+        .map(|p| format!("{} [{}]", format_cents(p.cents), p.category_id))
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn describe_existing(parts: &[Transaction]) -> String {
+    parts
+        .iter()
+        .map(|t| {
+            format!(
+                "{} [{}]",
+                amount_cents(t).map(format_cents).unwrap_or_default(),
+                t.category_id.as_ref().map(|c| c.as_str()).unwrap_or("")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 fn render_split_result(
@@ -241,31 +534,29 @@ fn render_split_result(
                 );
             }
             let names = category_name_map(client).ok();
-            let mut fields = PREVIEW_FIELDS.to_vec();
-            fields.push(TransactionField::Id);
-            render_transactions_table(cli, &children, &fields, names.as_ref())
+            render_transactions_table(cli, &children, RESULT_FIELDS, names.as_ref())
         }
     }
 }
 
-fn parts_as_transactions(parts: &[SplitPart], parent: &Transaction) -> Vec<Transaction> {
+fn parts_as_transactions(parts: &[SplitPart], target: &SplitTarget) -> Vec<Transaction> {
     parts
         .iter()
         .map(|p| Transaction {
-            id: TransactionId::from(""),
+            id: p.id.clone().unwrap_or_else(|| TransactionId::from("new")),
             date: Some(p.date.clone()),
             name: Some(p.name.clone()),
             amount: Some(serde_json::Value::String(cents_to_decimal(p.cents))),
-            item_id: parent.item_id.clone(),
+            item_id: Some(target.item_id.clone()),
             txn_type: None,
             is_reviewed: None,
             category_id: (!p.category_id.is_empty())
                 .then(|| CategoryId::from(p.category_id.as_str())),
-            account_id: parent.account_id.clone(),
+            account_id: Some(target.account_id.clone()),
             recurring_id: None,
             user_notes: None,
             tags: None,
-            parent_id: Some(parent.id.clone()),
+            parent_id: Some(target.parent_id.clone()),
         })
         .collect()
 }
@@ -348,7 +639,7 @@ fn parse_hundredths(s: &str) -> Option<i64> {
     whole.checked_mul(100)?.checked_add(frac)
 }
 
-fn parent_amount_cents(t: &Transaction) -> anyhow::Result<i64> {
+fn amount_cents(t: &Transaction) -> anyhow::Result<i64> {
     let raw = match t.amount.as_ref() {
         Some(serde_json::Value::String(s)) => s.trim().to_string(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
@@ -361,9 +652,6 @@ fn parent_amount_cents(t: &Transaction) -> anyhow::Result<i64> {
     let cents = parse_hundredths(mag)
         .or_else(|| mag.parse::<f64>().ok().map(|f| (f * 100.0).round() as i64))
         .ok_or_else(|| anyhow::anyhow!("transaction {} has unparseable amount {raw:?}", t.id))?;
-    if cents == 0 {
-        anyhow::bail!("transaction {} has a zero amount; nothing to split", t.id);
-    }
     Ok(if neg { -cents } else { cents })
 }
 

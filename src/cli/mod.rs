@@ -191,6 +191,10 @@ pub enum TransactionsCmd {
     Edit(TransactionsEditArgs),
     /// Split one transaction into several parts (each with its own amount and category).
     Split(split::TransactionsSplitArgs),
+    /// Show the parts of a split transaction.
+    SplitShow(split::TransactionsSplitShowArgs),
+    /// Change the parts of an existing split (replaces the whole list of parts).
+    SplitEdit(split::TransactionsSplitArgs),
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -874,6 +878,8 @@ fn confirm_write(cli: &Cli, action: &str) -> anyhow::Result<()> {
 fn run_transactions(cli: &Cli, client: &CopilotClient, cmd: TransactionsCmd) -> anyhow::Result<()> {
     match cmd {
         TransactionsCmd::Split(args) => split::run_split(cli, client, args),
+        TransactionsCmd::SplitShow(args) => split::run_split_show(cli, client, args),
+        TransactionsCmd::SplitEdit(args) => split::run_split_edit(cli, client, args),
         TransactionsCmd::List(args) => {
             let category_id =
                 resolve_category_id(client, args.category_id.as_ref(), args.category.as_deref())?;

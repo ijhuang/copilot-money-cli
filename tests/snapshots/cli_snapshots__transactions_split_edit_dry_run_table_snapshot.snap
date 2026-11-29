@@ -1,0 +1,24 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run_in(SPLIT_FIXTURES,\n&[\"--dry-run\", \"transactions\", \"split-edit\", \"txn_9\", \"--part\", \"25\",\n\"--part\", \"rest:Other\",])"
+---
+dry-run: would change split txn_9 (Costco $60.00). Now:
+╭────────────┬────────────┬────────┬──────────┬─────────╮
+│ date       ┆ name       ┆ amount ┆ category ┆ id      │
+╞════════════╪════════════╪════════╪══════════╪═════════╡
+│ 2025-12-20 ┆ Costco     ┆ $30.00 ┆ Shops    ┆ txn_9_a │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌┤
+│ 2025-12-20 ┆ Costco     ┆ $20.00 ┆ Other    ┆ txn_9_b │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌┤
+│ 2025-12-20 ┆ Costco gas ┆ $10.00 ┆ Shops    ┆ txn_9_c │
+╰────────────┴────────────┴────────┴──────────┴─────────╯
+After (id "new" = a part that would be created):
+╭────────────┬────────┬────────┬──────────┬─────────╮
+│ date       ┆ name   ┆ amount ┆ category ┆ id      │
+╞════════════╪════════╪════════╪══════════╪═════════╡
+│ 2025-12-20 ┆ Costco ┆ $25.00 ┆ Shops    ┆ txn_9_a │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌┤
+│ 2025-12-20 ┆ Costco ┆ $35.00 ┆ Other    ┆ txn_9_b │
+╰────────────┴────────┴────────┴──────────┴─────────╯
+Removes: txn_9_c
+variables: {"accountId":"acct_1","id":"txn_9","input":[{"amount":25.0,"categoryId":"cat_shops","date":"2025-12-20","id":"txn_9_a","name":"Costco"},{"amount":35.0,"categoryId":"cat_other","date":"2025-12-20","id":"txn_9_b","name":"Costco"}],"itemId":"item_1"}

@@ -1,0 +1,55 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run_in(SPLIT_FIXTURES,\n&[\"--output\", \"json\", \"transactions\", \"split-show\", \"txn_9_b\"])"
+---
+{
+  "parentId": "txn_9",
+  "total": "60.00",
+  "parts": [
+    {
+      "id": "txn_9_a",
+      "date": "2025-12-20",
+      "name": "Costco",
+      "amount": "30.00",
+      "itemId": "item_1",
+      "type": null,
+      "isReviewed": false,
+      "categoryId": "cat_shops",
+      "accountId": "acct_1",
+      "recurringId": null,
+      "userNotes": null,
+      "tags": [],
+      "parentId": "txn_9"
+    },
+    {
+      "id": "txn_9_b",
+      "date": "2025-12-20",
+      "name": "Costco",
+      "amount": "20.00",
+      "itemId": "item_1",
+      "type": null,
+      "isReviewed": false,
+      "categoryId": "cat_other",
+      "accountId": "acct_1",
+      "recurringId": null,
+      "userNotes": null,
+      "tags": [],
+      "parentId": "txn_9"
+    },
+    {
+      "id": "txn_9_c",
+      "date": "2025-12-20",
+      "name": "Costco gas",
+      "amount": "10.00",
+      "itemId": "item_1",
+      "type": null,
+      "isReviewed": false,
+      "categoryId": "cat_shops",
+      "accountId": "acct_1",
+      "recurringId": null,
+      "userNotes": null,
+      "tags": [],
+      "parentId": "txn_9"
+    }
+  ]
+}
