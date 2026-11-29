@@ -47,6 +47,7 @@ fragment TransactionFields on Transaction {
   isPending
   tipAmount
   userNotes
+  parentId
   itemId
   amount
   date

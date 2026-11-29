@@ -359,3 +359,39 @@ fn http_mode_bulk_edit_sends_arbitrary_input() {
         )
         .unwrap();
 }
+
+#[test]
+fn http_mode_split_transaction_sends_parts_list() {
+    let base_url = serve_one_with_body_assert(
+        200,
+        r#"{"data":{"splitTransaction":{"parentTransaction":{"id":"txn_1"},"splitTransactions":[{"id":"txn_1_a","parentId":"txn_1"}]}}}"#,
+        Some("abc"),
+        &[
+            "\"operationName\":\"SplitTransaction\"",
+            "\"id\":\"txn_1\"",
+            "\"input\":[{\"amount\":-40.0,\"categoryId\":\"cat_1\",\"date\":\"2025-12-15\",\"name\":\"Store\"},{\"amount\":-17.48,\"categoryId\":\"\",\"date\":\"2025-12-15\",\"name\":\"Store\"}]",
+        ],
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let client = CopilotClient::new(ClientMode::Http {
+        base_url,
+        token: Some("abc".to_string()),
+        token_file: tmp.path().join("token"),
+        session_dir: None,
+    });
+
+    let result = client
+        .split_transaction(
+            &ItemId::from("item_1"),
+            &AccountId::from("acct_1"),
+            &TransactionId::from("txn_1"),
+            serde_json::json!([
+                {"amount": -40.0, "categoryId": "cat_1", "date": "2025-12-15", "name": "Store"},
+                {"amount": -17.48, "categoryId": "", "date": "2025-12-15", "name": "Store"}
+            ]),
+        )
+        .unwrap();
+    let children = result.split_transactions.unwrap();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].parent_id.as_ref().unwrap().as_str(), "txn_1");
+}

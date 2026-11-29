@@ -1,0 +1,52 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run(&[\"--yes\", \"--output\", \"json\", \"transactions\", \"split\", \"txn_2\", \"--part\",\n\"40\", \"--part\", \"rest:Other:Gift for Sam\",])"
+---
+{
+  "parentTransaction": {
+    "id": "txn_2",
+    "date": "2025-12-15",
+    "name": "Amazon.com",
+    "amount": "-57.48",
+    "itemId": "item_2",
+    "type": null,
+    "isReviewed": true,
+    "categoryId": "cat_shops",
+    "accountId": "acct_2",
+    "recurringId": null,
+    "userNotes": null,
+    "tags": []
+  },
+  "splitTransactions": [
+    {
+      "id": "txn_2_a",
+      "date": "2025-12-15",
+      "name": "Amazon.com",
+      "amount": "-40.00",
+      "itemId": "item_2",
+      "type": null,
+      "isReviewed": false,
+      "categoryId": "cat_shops",
+      "accountId": "acct_2",
+      "recurringId": null,
+      "userNotes": null,
+      "tags": [],
+      "parentId": "txn_2"
+    },
+    {
+      "id": "txn_2_b",
+      "date": "2025-12-15",
+      "name": "Gift for Sam",
+      "amount": "-17.48",
+      "itemId": "item_2",
+      "type": null,
+      "isReviewed": false,
+      "categoryId": "cat_other",
+      "accountId": "acct_2",
+      "recurringId": null,
+      "userNotes": null,
+      "tags": [],
+      "parentId": "txn_2"
+    }
+  ]
+}

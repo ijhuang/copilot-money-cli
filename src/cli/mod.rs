@@ -25,6 +25,7 @@ mod budgets;
 mod categories;
 mod recurrings;
 mod render;
+mod split;
 mod tags;
 use render::{
     KeyValueRow, TableRow, header_cell, render_output, shorten_id_for_table, terminal_width,
@@ -188,6 +189,12 @@ pub enum TransactionsCmd {
     SetNotes(TransactionsSetNotesArgs),
     SetTags(TransactionsSetTagsArgs),
     Edit(TransactionsEditArgs),
+    /// Split one transaction into several parts (each with its own amount and category).
+    Split(split::TransactionsSplitArgs),
+    /// Show the parts of a split transaction.
+    SplitShow(split::TransactionsSplitShowArgs),
+    /// Change the parts of an existing split (replaces the whole list of parts).
+    SplitEdit(split::TransactionsSplitArgs),
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -815,17 +822,26 @@ fn resolve_category_id(
         anyhow::bail!("empty --category");
     }
 
-    let categories = client.list_categories(false, false, false)?;
-    let matches = flatten_categories_for_lookup(&categories)
-        .into_iter()
+    let categories = flatten_categories_for_lookup(&client.list_categories(false, false, false)?);
+    find_category_by_name(&categories, name).map(|id| Some(id.clone()))
+}
+
+/// Case-insensitive exact name match; errors when there is no match or more than one.
+fn find_category_by_name<'a>(
+    categories: &'a [(CategoryId, String)],
+    name: &str,
+) -> anyhow::Result<&'a CategoryId> {
+    let want = name.trim().to_lowercase();
+    let matches = categories
+        .iter()
         .filter(|(_, n)| n.to_lowercase() == want)
         .collect::<Vec<_>>();
 
     match matches.as_slice() {
         [] => anyhow::bail!("no category named {:?}", name),
-        [(id, _)] => Ok(Some(id.clone())),
+        [(id, _)] => Ok(id),
         many => anyhow::bail!(
-            "category name {:?} is ambiguous ({} matches); use --category-id instead",
+            "category name {:?} is ambiguous ({} matches); use its id instead",
             name,
             many.len()
         ),
@@ -861,6 +877,9 @@ fn confirm_write(cli: &Cli, action: &str) -> anyhow::Result<()> {
 
 fn run_transactions(cli: &Cli, client: &CopilotClient, cmd: TransactionsCmd) -> anyhow::Result<()> {
     match cmd {
+        TransactionsCmd::Split(args) => split::run_split(cli, client, args),
+        TransactionsCmd::SplitShow(args) => split::run_split_show(cli, client, args),
+        TransactionsCmd::SplitEdit(args) => split::run_split_edit(cli, client, args),
         TransactionsCmd::List(args) => {
             let category_id =
                 resolve_category_id(client, args.category_id.as_ref(), args.category.as_deref())?;

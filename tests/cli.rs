@@ -166,3 +166,118 @@ fn tags_delete_requires_yes_or_dry_run() {
         .stdout(predicate::str::contains("\"deleted\""))
         .stdout(predicate::str::contains("\"true\""));
 }
+
+#[test]
+fn transactions_split_rejects_parts_that_do_not_add_up() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .args([
+            "--yes",
+            "transactions",
+            "split",
+            "txn_2",
+            "--part",
+            "40",
+            "--part",
+            "10",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("parts add up to -$50.00"))
+        .stderr(predicate::str::contains("difference -$7.48"));
+}
+
+#[test]
+fn transactions_split_needs_two_parts() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .args(["--yes", "transactions", "split", "txn_2", "--part", "rest"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("at least 2 parts"));
+}
+
+#[test]
+fn transactions_split_requires_yes_or_dry_run() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .args(["transactions", "split", "txn_2", "--even", "2"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("without --yes"));
+}
+
+#[test]
+fn transactions_split_refuses_a_split_part() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .args([
+            "--yes",
+            "transactions",
+            "split",
+            "txn_child",
+            "--even",
+            "2",
+            "--context-file",
+            "tests/fixtures/context/split_child.json",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "already one part of split transaction txn_2; use `transactions split-edit txn_2`",
+        ));
+}
+
+#[test]
+fn transactions_split_refuses_an_already_split_transaction() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .env("COPILOT_FIXTURES_DIR", "tests/fixtures/graphql_split")
+        .args(["--yes", "transactions", "split", "txn_9", "--even", "2"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "already split into 3 parts; use `transactions split-edit txn_9`",
+        ));
+}
+
+#[test]
+fn transactions_split_edit_rejects_unsplit_transaction() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .args([
+            "--yes",
+            "transactions",
+            "split-edit",
+            "txn_1",
+            "--even",
+            "2",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "transaction txn_1 is not split; use `transactions split txn_1`",
+        ));
+}
+
+#[test]
+fn transactions_split_edit_checks_the_split_total() {
+    let tmp_home = tempfile::tempdir().unwrap();
+    cmd_with_fixtures(&tmp_home)
+        .env("COPILOT_FIXTURES_DIR", "tests/fixtures/graphql_split")
+        .args([
+            "--yes",
+            "transactions",
+            "split-edit",
+            "txn_9",
+            "--part",
+            "50",
+            "--part",
+            "5",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "parts add up to $55.00 but the transaction is $60.00",
+        ));
+}

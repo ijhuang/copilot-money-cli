@@ -1,0 +1,42 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run_in(SPLIT_FIXTURES,\n&[\"--dry-run\", \"--output\", \"json\", \"transactions\", \"split-edit\", \"txn_9_a\",\n\"--even\", \"4\",])"
+---
+{
+  "dryRun": true,
+  "operationName": "SplitTransaction",
+  "variables": {
+    "accountId": "acct_1",
+    "id": "txn_9",
+    "input": [
+      {
+        "amount": 15.0,
+        "categoryId": "cat_shops",
+        "date": "2025-12-20",
+        "id": "txn_9_a",
+        "name": "Costco"
+      },
+      {
+        "amount": 15.0,
+        "categoryId": "cat_other",
+        "date": "2025-12-20",
+        "id": "txn_9_b",
+        "name": "Costco"
+      },
+      {
+        "amount": 15.0,
+        "categoryId": "cat_shops",
+        "date": "2025-12-20",
+        "id": "txn_9_c",
+        "name": "Costco gas"
+      },
+      {
+        "amount": 15.0,
+        "categoryId": "cat_shops",
+        "date": "2025-12-20",
+        "name": "Costco gas"
+      }
+    ],
+    "itemId": "item_1"
+  }
+}

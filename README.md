@@ -91,6 +91,24 @@ By default, commands are **read-only**. Any write action either:
 - `copilot transactions set-notes <id...> --clear` — clear notes.
 - `copilot transactions set-tags <id...> [--mode set|add|remove] [--tag-id <TAG_ID> ...]` — update tags.
 - `copilot transactions edit <id...> --type <TYPE>` — set transaction type (best-effort).
+- `copilot transactions split <id> --part <AMOUNT[:CATEGORY[:NAME]]> ...` — split one transaction into parts.
+  `AMOUNT` is dollars (`12.50`), a percentage (`25%`), or `rest`; parts take the original's sign and
+  must add up to it exactly. `CATEGORY` is a name or id, and it and `NAME` default to the original's.
+  Example: `copilot transactions split txn_1 --part 40:Groceries --part rest:Household`.
+- `copilot transactions split <id> --even <N>` — split evenly into N parts (leftover cents go to the first parts).
+  Use `--dry-run` to preview the parts and the exact request. A transaction that is already split,
+  or is one part of a split, is refused (and if that check can't run, nothing is split); use
+  `split-edit` instead. After a split, the original drops out of `transactions list` and its parts
+  appear with a `parentId` pointing at it.
+- `copilot transactions split-show <id>` — show a split's parts in order. `<id>` is the split
+  transaction or any one of its parts.
+- `copilot transactions split-edit <id> --part ... | --even <N>` — replace a split's parts. Parts must
+  add up to the split's total. Each part reuses the existing part in the same position (as listed by
+  `split-show`), and its `CATEGORY` and `NAME` default to that part's. Extra parts are created and
+  parts beyond the new count are removed. `--dry-run` shows the current and new parts.
+  There is no unsplit: Copilot's web app doesn't offer one.
+
+The `SplitTransaction` request shape was taken from Copilot's web app, not a published API.
 
 Transaction mutations normally resolve IDs from Copilot's current 5,000-row query window. For
 older transactions, pass `--context-file <export.json>` using JSON from `transactions list`; the

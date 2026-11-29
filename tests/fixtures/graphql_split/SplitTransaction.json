@@ -1,0 +1,42 @@
+{
+  "data": {
+    "splitTransaction": {
+      "parentTransaction": {
+        "id": "txn_9",
+        "date": "2025-12-20",
+        "name": "Costco",
+        "amount": "60.00",
+        "itemId": "item_1",
+        "accountId": "acct_1",
+        "categoryId": "cat_shops",
+        "tags": []
+      },
+      "splitTransactions": [
+        {
+          "id": "txn_9_a",
+          "date": "2025-12-20",
+          "name": "Costco",
+          "amount": "25.00",
+          "itemId": "item_1",
+          "accountId": "acct_1",
+          "isReviewed": false,
+          "categoryId": "cat_shops",
+          "parentId": "txn_9",
+          "tags": []
+        },
+        {
+          "id": "txn_9_b",
+          "date": "2025-12-20",
+          "name": "Costco",
+          "amount": "35.00",
+          "itemId": "item_1",
+          "accountId": "acct_1",
+          "isReviewed": false,
+          "categoryId": "cat_other",
+          "parentId": "txn_9",
+          "tags": []
+        }
+      ]
+    }
+  }
+}

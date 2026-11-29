@@ -1,0 +1,27 @@
+---
+source: tests/cli_snapshots.rs
+expression: "run(&[\"--dry-run\", \"--output\", \"json\", \"transactions\", \"split\", \"txn_2\",\n\"--part\", \"50%:cat_other\", \"--part\", \"rest\",])"
+---
+{
+  "dryRun": true,
+  "operationName": "SplitTransaction",
+  "variables": {
+    "accountId": "acct_2",
+    "id": "txn_2",
+    "input": [
+      {
+        "amount": -28.74,
+        "categoryId": "cat_other",
+        "date": "2025-12-15",
+        "name": "Amazon.com"
+      },
+      {
+        "amount": -28.74,
+        "categoryId": "cat_shops",
+        "date": "2025-12-15",
+        "name": "Amazon.com"
+      }
+    ],
+    "itemId": "item_2"
+  }
+}
